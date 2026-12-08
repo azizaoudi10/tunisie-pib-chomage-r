@@ -1,0 +1,88 @@
+---
+title: "Croissance économique et chômage en Tunisie (2000-2024)"
+author: "Aziz Aoudi"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.width = 8, fig.height = 5, dpi = 120)
+```
+
+## 1. Problématique
+
+Selon la loi d'Okun, le chômage devrait baisser quand le PIB augmente. Est-ce le cas en Tunisie ?
+
+- Question principale : y a-t-il une relation entre la croissance du PIB et le taux de chômage entre 2000 et 2024 ?
+- Question secondaire : le niveau du chômage a-t-il changé après 2011 ?
+
+## 2. Données
+
+Les données viennent de la Banque mondiale (package R `WDI`). Les taux de chômage sont des estimations modélisées de l'OIT.
+
+```{r donnees}
+library(dplyr)
+library(ggplot2)
+
+df_clean <- read.csv("data/tunisie_2000_2024.csv") %>%
+  mutate(across(-year, ~ round(.x, 2))) %>%
+  mutate(periode = factor(ifelse(year >= 2011, "Depuis 2011", "Avant 2011")))
+
+sum(is.na(df_clean))
+summary(df_clean)
+```
+
+## 3. Graphiques
+
+```{r evolution}
+ggplot(df_clean, aes(x = year, y = unemployment)) +
+  geom_line(color = "blue", linewidth = 1) +
+  geom_point(color = "red", size = 2) +
+  labs(title = "Évolution du taux de chômage en Tunisie (2000-2024)",
+       x = "Année", y = "Taux de chômage (%)") +
+  theme_minimal()
+```
+
+```{r relation}
+ggplot(df_clean, aes(x = gdp_growth, y = unemployment, color = periode)) +
+  geom_point(size = 3, alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Croissance du PIB et chômage",
+       x = "Croissance du PIB (%)", y = "Taux de chômage (%)", color = "Période") +
+  theme_minimal()
+```
+
+## 4. Corrélation et régression
+
+```{r correlation}
+round(cor(df_clean[, c("unemployment", "gdp_growth", "youth_unemployment", "inflation")]), 2)
+```
+
+Modèle 1 : effet de la croissance du PIB seule.
+
+```{r modele1}
+modele1 <- lm(unemployment ~ gdp_growth, data = df_clean)
+summary(modele1)
+```
+
+Modèle 2 : on ajoute l'inflation et la période.
+
+```{r modele2}
+modele2 <- lm(unemployment ~ gdp_growth + inflation + periode, data = df_clean)
+summary(modele2)
+```
+
+## 5. Diagnostic
+
+```{r diagnostic, fig.height=8}
+shapiro.test(residuals(modele1))
+par(mfrow = c(2, 2))
+plot(modele1)
+```
+
+## 6. Conclusion
+
+- Seule, la croissance est liée à un chômage plus faible : un point de croissance en plus correspond à environ `r sub("\\.", ",", abs(round(coef(modele1)[2], 2)))` point de chômage en moins (p = `r sub("\\.", ",", signif(summary(modele1)$coefficients[2, 4], 2))`).
+- Quand on tient compte de l'inflation et de la période, cet effet n'est plus significatif au seuil de 5 % (p = `r sub("\\.", ",", signif(summary(modele2)$coefficients["gdp_growth", 4], 2))`).
+- La différence principale est la période : à croissance et inflation égales, le chômage est plus élevé d'environ `r sub("\\.", ",", round(coef(modele2)["periodeDepuis 2011"], 1))` points depuis 2011.
+
+Limites : il n'y a que 25 observations annuelles, deux années de choc (2011 et 2020) pèsent sur le résultat, et une régression sur des séries temporelles ne prouve pas une relation de cause à effet.
